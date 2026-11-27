@@ -1,124 +1,119 @@
-# DeFreq+ — FFT Interference Frequency Remover for AviSynth+
+# DeFreq — FFT interference frequency remover for AviSynth+ and VapourSynth
 
-**64-bit, high bit depth modernization** of the original DeFreq v0.7 plugin by A.G.Balakhnin (Fizick), 2004-2006.
+DeFreq removes periodic interference (stripes, moiré, hum bars, RF patterns) from video: it looks for sharp peaks in
+up to four search windows of the 2D spectrum of one plane and lowers every bin above the window's background level.
+Optionally a Butterworth low pass. Based on DeFreq 0.7 by A.G. Balakhnin aka Fizick (2004-2006) and the DeFreqPlus
+64-bit port; one plugin binary serves both AviSynth+ and VapourSynth on Windows, Linux and macOS.
 
-## What's Changed from the Original
+## Formats
 
-- **64-bit native** — builds as a 64-bit DLL for AviSynth+ x64
-- **High bit depth support** — works with 8, 10, 12, 14, and 16-bit planar YUV (including YUV444P16)
-- **All planar YUV formats** — YV12, YV16, YV24, YUV420P10, YUV422P16, YUV444P16, etc.
-- **AviSynth+ API v3** — uses `AvisynthPluginInit3` and `AVS_Linkage`
-- **Removed YUY2** — legacy packed format removed; convert to planar first if needed
-- **Multi-DLL fallback** — tries `libfftw3f-3.dll`, `fftw3f.dll`, `fftw3.dll` automatically
-- **Modern C++17** — clean types, no MSVC6 hacks
-- **Same parameter interface** — drop-in replacement; existing scripts work unchanged
+| Host | Formats |
+|---|---|
+| AviSynth+ (3.7+) | Y, planar YUV/YUVA: 8, 10, 12, 14, 16 bit, 32 bit float |
+| VapourSynth (API 4, R55+) | Gray, YUV: 8-16 bit, 16 bit (half) and 32 bit float |
 
-## Building
-
-### Prerequisites
-
-1. **Visual Studio 2019/2022** (or MinGW-w64 with CMake)
-2. **CMake 3.15+**
-3. **AviSynth+ headers** — clone from https://github.com/AviSynth/AviSynthPlus
-   - You only need the headers from `avs_core/include/`
-
-### Build Steps (MSVC)
-
-```bat
-git clone https://github.com/AviSynth/AviSynthPlus.git
-
-mkdir build && cd build
-
-cmake .. -G "Visual Studio 17 2022" -A x64 ^
-    -DAVISYNTH_INCLUDE_DIR="C:\path\to\AviSynthPlus\avs_core\include"
-
-cmake --build . --config Release
-```
-
-### Build Steps (MinGW-w64)
-
-```bash
-mkdir build && cd build
-
-cmake .. -G "MinGW Makefiles" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DAVISYNTH_INCLUDE_DIR="/path/to/AviSynthPlus/avs_core/include"
-
-cmake --build .
-```
-
-The output `DeFreq.dll` goes into your AviSynth+ `plugins64` folder.
-
-### FFTW3 Runtime Dependency
-
-Download the **64-bit float** FFTW3 binaries from https://www.fftw.org/install/windows.html
-
-Place `libfftw3f-3.dll` in one of:
-- Your AviSynth+ `plugins64` folder
-- Your system PATH
-- The same directory as your AviSynth script
-
-**Important:** You need the **float (single-precision)** version — the file is typically called `libfftw3f-3.dll` (note the **f** for float). The double-precision `libfftw3-3.dll` will NOT work.
+Float luma 0..1 and chroma -0.5..0.5 are processed like 8 bit (same arithmetic, no clamping on output).
+RGB and packed formats (YUY2) are not supported: convert to planar YUV first.
 
 ## Usage
 
-Usage is identical to the original DeFreq. Example AviSynth+ script:
-
 ```avs
-# Basic interference removal on Y plane
-video = LWLibavVideoSource("my_vhs_capture.mkv")
-video = ConvertToYUV444(video, bits=16)   # or keep at source format
-DeFreq(video, fx=10.0, fy=-10.0, dx=1.5, dy=2.0, sharp=50.0)
+# AviSynth+
+DeFreq(fx=10, fy=-10, dx=1.5, dy=2, sharp=50)          # remove the peak around (10 %, -10 %)
+DeFreq(fx=10, fy=-10, show=1, info=true)                 # find the frequencies: spectrum + peak list
+DeFreq(plane=1, fx=12, fy=8, fx2=25, fy2=-14)            # U plane, two windows
 ```
 
-```avs
-# Show spectrum analysis mode
-video = LWLibavVideoSource("my_capture.mkv")
-DeFreq(video, fx=10.0, fy=-10.0, show=1)
-```
-
-```avs
-# Multiple search windows
-video = LWLibavVideoSource("my_capture.mkv")
-DeFreq(video, \
-    fx=10.0, fy=-10.0, dx=1.5, dy=2.0, sharp=50.0, \
-    fx2=25.0, fy2=15.0, dx2=1.5, dy2=2.0, sharp2=50.0)
+```python
+# VapourSynth
+clip = core.defreq.DeFreq(clip, fx=10, fy=-10, dx=1.5, dy=2, sharp=50)
+clip = core.defreq.DeFreq(clip, fx=10, fy=-10, show=1, info=1)
 ```
 
 ## Parameters
 
-All parameters are identical to the original DeFreq v0.7:
+Names, defaults and ranges as in DeFreq 0.7.
 
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| fx | float | 10.0 | Window center frequency X (0-100%) |
-| fy | float | -10.0 | Window center frequency Y (-100 to 100%) |
-| dx | float | 1.5 | Half-width of search window (%) |
-| dy | float | 2.0 | Half-height of search window (%) |
-| sharp | float | 50.0 | Peak-to-background threshold |
-| fx2-fx4, fy2-fy4 | float | 0 (disabled) | Additional search windows |
-| dx2-dx4, dy2-dy4 | float | 1.5/2.0 | Additional window sizes |
-| sharp2-sharp4 | float | 50.0 | Additional thresholds |
-| cutx | float | 0 (disabled) | Low-pass cutoff X (0-300%) |
-| cuty | float | 0 (disabled) | Low-pass cutoff Y (0-300%) |
-| plane | int | 0 | Plane to process: 0=Y, 1=U, 2=V |
-| show | int | 0 | 0=process, 1=show spectrum, 2=show temporal average |
-| info | bool | false | Overlay peak info text (8-bit only) |
-| measure | bool | true | Use FFTW_MEASURE for optimal FFT plan |
+| Parameter | Type | Default | Meaning |
+|---|---|---|---|
+| fx | float | 10.0 | horizontal frequency of the 1st window centre, 0..100 (% of the Nyquist frequency) |
+| fy | float | -10.0 | vertical frequency of the 1st window centre, -100..100 |
+| dx, dy | float | 1.5, 2.0 | half width / half height of the window, 0..50 |
+| sharp | float | 50.0 | cleaning starts when peak / background exceeds this |
+| fx2..fx4, fy2..fy4 | float | 0 | further windows; a window is used when fx > 0 or fy != 0 |
+| dx2..dx4, dy2..dy4, sharp2..sharp4 | float | 1.5, 2.0, 50.0 | sizes and thresholds of the further windows |
+| cutx, cuty | float | 0 | Butterworth low pass cut-offs, 0..300 (% of Nyquist); used when both > 0 |
+| plane | int | 0 | plane to process: 0 = Y, 1 = U, 2 = V |
+| show | int | 0 | 0 = filter, 1 = show the spectrum, 2 = spectrum averaged over all frames requested so far |
+| info | bool | false | print the peaks found (position, sharpness; upper case when cleaned) on the luma plane |
+| measure | bool | true | FFTW_MEASURE planning (faster FFTs, slower start); ignored with show or info |
+| opt | int | -1 | instruction set: -1 best, 0 C, 1 SSE4.1, 2 AVX2 (+F16C), 3 NEON; all give identical results |
 
-## Notes
+Show mode: the left half is the log spectrum of the plane (top: positive vertical frequencies, bottom: negative) with
+the search windows drawn in, the upper right quarter shows the stripes the window centres stand for, the other planes
+are set to grey. Frequencies do not change with cropping, but do with resizing.
 
-- **Interlaced sources**: Use `SeparateFields()` before DeFreq, then `Weave()` after.
-- **Info overlay**: The text OSD (`info=true`) only works with 8-bit formats. For 16-bit, use `show` mode visually or check frame properties.
-- **Frequency values**: Independent of crop but must be recalculated after resize (same as original).
-- The plugin processes one plane at a time. To clean multiple planes, chain multiple DeFreq calls with different `plane` values.
+Every frame gets the properties `DeFreqPeakX`, `DeFreqPeakY` and `DeFreqSharp` (4 values each, 0 for unused windows;
+AviSynth+ 3.7.1+).
+
+Interlaced sources: `SeparateFields()` before DeFreq, `Weave()` after.
+
+## FFTW
+
+FFTW 3.3.10 (single precision, SSE2/AVX/AVX2 on x86-64, NEON on arm64) is linked statically into the plugin:
+no FFTW library is needed next to the plugin or in the PATH, and it does not interfere with other plugins' FFTW.
+
+## Differences from DeFreq 0.7
+
+Checked sample by sample against the 0.7 x64 DLL (8 bit 4:2:0, all modes, odd sizes):
+
+- Output samples are rounded instead of truncated, so filtered frames no longer lose up to 1 (0.7 made about a third
+  of all samples 1 darker, also in unchanged areas). Everything else (peak search, window cleaning incl. its index
+  rounding, low pass, show mode) is computed as in 0.7.
+- `cutx`/`cuty` accept 0..300 as documented (0.7 rejected values above 200).
+- Windows reaching fx + dx >= 100 stay inside the spectrum (0.7 read and wrote one bin past the row), the info text is
+  clipped to the frame (0.7 wrapped it into the next rows and wrote past the plane on frames lower than ~180 lines),
+  the test frequency of a window at fx = 100 stays inside the spectrum.
+- YUY2 is gone; every planar YUV format, high bit depth and float are supported, plane 1/2 for all subsamplings.
+- Thread-safe: AviSynth+ MT_NICE_FILTER (MT_SERIALIZED for show=2), VapourSynth fmParallel (fmUnordered for show=2).
+  No `SetFilterMTMode` needed.
+- With `measure=true` FFTW times several algorithms when the filter is created and may pick a different one in the
+  next run; results can then differ by 1 in a few samples between runs (as in 0.7). `measure=false` is reproducible.
+
+Compared with DeFreqPlus: the same filtering at every bit depth (cleaning works at high bit depth, no
+`ConvertBits(8)` round trip needed), `measure` is honoured (DeFreqPlus always used FFTW_ESTIMATE: about half the
+speed), info works at every bit depth, no FFTW DLL needed, no `SetFilterMTMode` needed. The built-in FFTW 3.3.10
+rounds a few float results differently from the FFTW 3.3.5 DLL, so a few tenths of a percent of the samples can
+differ by 1 from DeFreqPlus.
+
+## Building
+
+```
+python tools/build_fftw.py # downloads FFTW 3.3.10 (SHA-256 checked), builds it static into fftw/
+meson setup build
+meson compile -C build
+meson test -C build        # SIMD kernels against C
+```
+
+`tools/build_fftw.py` needs CMake + Ninja on Windows (MSVC environment; `CC=clang-cl` to use clang-cl) and
+make + a C compiler on Linux/macOS. Another static FFTW: `-Dfftw_prefix=DIR`; without `fftw/` and without the option
+meson asks pkg-config for a static `fftw3f`.
+
+Windows: `build.bat` (builds `fftw/` on the first run; meson + ninja, clang-cl if found, else MSVC; static runtime).
+macOS builds `libDeFreq.dylib`.
+A VapourSynth wheel: `pip wheel .` (installs into `site-packages/vapoursynth/plugins`).
+
+Tests: `test/test_defreq.py` (VapourSynth, all formats and instruction sets), `test/compare_hosts.py`
+(VapourSynth = AviSynth+).
 
 ## License
 
-GNU General Public License v2 or later. See `gpl.txt`.
+GNU General Public License v2 or later, see `COPYING.txt`. The vendored AviSynth+ and VapourSynth headers keep their
+own licenses (`include/`).
 
 ## Credits
 
-- Original DeFreq: A.G.Balakhnin aka Fizick (2004-2006)
-- FFTW3 library: Matteo Frigo and Steven G. Johnson (http://www.fftw.org)
-- Font data (info.h): IT0051 by thejam79, YV12 mode by minamina
+- DeFreq: A.G. Balakhnin aka Fizick (2004-2006)
+- DeFreqPlus 64-bit / high bit depth port: Kraz3yIvan
+- FFTW: Matteo Frigo and Steven G. Johnson (http://www.fftw.org)
+- Font (info): IT0051 by thejam79, YV12 mode by minamina
